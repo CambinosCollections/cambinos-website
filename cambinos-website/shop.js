@@ -174,7 +174,8 @@ function cartEntry(listingId) {
 function setCartQuantity(listingId, quantity) {
   if (checkoutBusy || readCheckoutIntent()) return;
   const listing = cartListings.get(listingId) || inventory.find((item) => item.id === listingId);
-  const maximum = SHARED_SET_KINDS.includes(listing?.listingKind) ? 1 : Math.max(1, Number(listing?.quantity) || 1);
+  if (!Number.isSafeInteger(quantity) || quantity < 0) return;
+  const maximum = SHARED_SET_KINDS.includes(listing?.listingKind) ? 1 : Math.min(99, Math.max(1, Number(listing?.quantity) || 1));
   const next = Math.max(0, Math.min(maximum, Math.floor(quantity)));
   cart = cart.filter((item) => item.listingId !== listingId);
   if (next > 0) cart.push({ listingId, quantity: next });
@@ -373,7 +374,7 @@ function cartLine(listing, quantity) {
   value.setAttribute('aria-label', `${quantity} in cart`);
   const plus = element('button', '', '+');
   plus.type = 'button';
-  plus.disabled = checkoutBusy || SHARED_SET_KINDS.includes(listing.listingKind) || quantity >= listing.quantity;
+  plus.disabled = checkoutBusy || SHARED_SET_KINDS.includes(listing.listingKind) || quantity >= Math.min(99, listing.quantity);
   plus.setAttribute('aria-label', `Add one ${listing.title}`);
   plus.addEventListener('click', () => setCartQuantity(listing.id, quantity + 1));
   controls.append(minus, value, plus);
