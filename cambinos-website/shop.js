@@ -489,7 +489,7 @@ function renderCart(verify = true) {
     cartItems.replaceChildren(element('p', '', savedCount ? savedCount + ' item(s) in this saved checkout.' : 'Saved checkout needs support review.'));
     cartEmpty.hidden = true; cartSummary.hidden = false;
     cartSubtotal.textContent = pendingCheckoutIntent.subtotalCents ? money(pendingCheckoutIntent.subtotalCents / 100) : 'Saved checkout';
-    cartMessage.textContent = pendingCheckoutIntent.status === 'paid' ? 'Payment confirmed. Clear this completed checkout to start a new cart.' : ['expired', 'not_started'].includes(pendingCheckoutIntent.status) ? pendingCheckoutIntent.status === 'not_started' ? 'No checkout was created. Review current prices and availability before trying again.' : 'Verified checkout expired without payment. Review your saved cart before trying again.' : 'An earlier checkout needs verification. Resume it instead of placing another order.';
+    cartMessage.textContent = pendingCheckoutIntent.status === 'paid' ? 'Payment confirmed. Clear this completed checkout to start a new cart.' : ['expired', 'not_started'].includes(pendingCheckoutIntent.status) ? pendingCheckoutIntent.status === 'not_started' ? 'No checkout was created. Review saved cart will replace this device’s cart with the saved selections and recheck current prices and availability.' : 'Verified checkout expired without payment. Review saved cart will replace this device’s cart with the saved selections and recheck current prices and availability.' : 'An earlier checkout needs verification. Resume it instead of placing another order.';
     checkoutButton.textContent = pendingCheckoutIntent.status === 'paid' ? 'Clear paid cart and start a new cart' : ['expired', 'not_started'].includes(pendingCheckoutIntent.status) ? 'Review saved cart' : 'Resume checkout';
     checkoutButton.disabled = checkoutBusy || pendingCheckoutIntent.invalid === true;
     return;
@@ -578,7 +578,14 @@ function finishRecoveredCheckout() {
     localStorage.setItem(CART_KEY, '[]');
     if (localStorage.getItem(CART_KEY) !== '[]') throw new Error('Paid cart could not be cleared. Keep this checkout for recovery.');
     cart = [];
+  } else {
+    const restored = JSON.stringify(current.items);
+    localStorage.setItem(CART_KEY, restored);
+    if (localStorage.getItem(CART_KEY) !== restored) throw new Error('Saved selections could not be restored. Keep this checkout for recovery.');
+    cart = JSON.parse(restored);
   }
+  acceptedQuoteVersion = null;
+  acceptedSubtotalCents = null;
   localStorage.removeItem(CHECKOUT_INTENT_KEY);
   if (localStorage.getItem(CHECKOUT_INTENT_KEY)) throw new Error('Checkout recovery could not be cleared. Refresh before continuing.');
   pendingCheckoutIntent = null; receiptBlocked = false; receiptMessage = ''; checkoutFailure = '';
