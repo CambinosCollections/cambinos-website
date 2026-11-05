@@ -199,7 +199,7 @@ function addSetSelection(listing, quote, cards) {
     const seen = new Set();
     for (const selected of cards) {
       const line = quote.lines.find(line => line.cardIndex === selected.cardIndex);
-      if (!line || seen.has(selected.cardIndex) || !Number.isSafeInteger(selected.quantity) || selected.quantity < 1 || selected.quantity > line.availableQuantity || !Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents < 1) return;
+      if (!line || seen.has(selected.cardIndex) || !Number.isSafeInteger(selected.quantity) || selected.quantity < 1 || selected.quantity > 999 || selected.quantity > line.availableQuantity || !Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents < 1) return;
       seen.add(selected.cardIndex); amount += line.unitPriceCents * selected.quantity;
     }
   }
@@ -225,7 +225,7 @@ function sharedSetAvailabilityPanel(listing, buy) {
     loading = true; refresh.disabled = true; buy.disabled = true; buy.onclick = null;
     content.replaceChildren(element('p', '', 'Checking shared inventory...'));
     try {
-      const response = await fetch(API_ORIGIN + '/api/storefront/listings/' + encodeURIComponent(listing.id) + '/set-availability', { cache: 'no-store' });
+      const response = await fetch(API_ORIGIN + '/api/storefront/listings/' + encodeURIComponent(listing.id) + '/set-availability', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       const payload = await response.json();
       if (!response.ok || !payload.success || !Array.isArray(payload.data?.lines)) throw new Error('Availability unavailable');
       if (panel.isConnected === false) return;
@@ -244,7 +244,7 @@ function sharedSetAvailabilityPanel(listing, buy) {
         let cents = 0, count = 0, valid = true;
         for (const [index, quantity] of selected) {
           const line = quote.lines.find(line => line.cardIndex === index);
-          if (!line || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > line.availableQuantity || !Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents < 1) { valid = false; continue; }
+          if (!line || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 999 || quantity > line.availableQuantity || !Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents < 1) { valid = false; continue; }
           count += quantity; cents += line.unitPriceCents * quantity;
         }
         add.disabled = !valid || count === 0 || !Number.isSafeInteger(cents) || cents <= 0;
