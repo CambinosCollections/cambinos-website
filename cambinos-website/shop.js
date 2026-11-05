@@ -830,21 +830,26 @@ async function loadStore() {
   try {
     const [listingResponse, statusResponse] = await Promise.all([
       fetch(`${API_ORIGIN}/api/storefront/listings/page?limit=100`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }),
-      fetch(`${API_ORIGIN}/api/storefront/status`),
+      (async () => {
+        try {
+          const response = await fetch(API_ORIGIN + '/api/storefront/status', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+          return { ok: response.ok, payload: await response.json() };
+        } catch { return { ok: false, payload: null }; }
+      })(),
     ]);
     const listingPayload = await listingResponse.json();
-    const statusPayload = await statusResponse.json();
+    const statusPayload = statusResponse.payload;
     if (request !== storeRequest) return;
     if (!listingResponse.ok || !listingPayload.success) throw new Error('Inventory unavailable');
     const page = validateInventoryPage(listingPayload);
     inventory = page.listings; inventoryCursor = page.nextCursor; inventoryAsOf = page.asOf;
-    const live = statusResponse.ok && statusPayload.success === true && statusPayload.data?.checkout === 'live';
-    const fulfillmentLive = statusResponse.ok && statusPayload.data?.fulfillment === 'live';
+    const live = statusResponse.ok && statusPayload?.success === true && statusPayload.data?.checkout === 'live';
+    const fulfillmentLive = statusResponse.ok && statusPayload?.success === true && statusPayload.data?.fulfillment === 'live';
     checkoutLive = live;
     status.className = `store-status ${live ? 'is-live' : 'is-preparing'}`;
     status.lastElementChild.textContent = receiptMessage || (live
       ? checkoutReturn === 'success' ? 'You’ve returned from checkout. Check your payment confirmation before ordering again. Contact support if you are unsure.' : checkoutReturn === 'cancelled' ? 'Checkout was cancelled. Your saved cart is still here.' : fulfillmentLive ? 'Protected checkout and fulfillment are live.' : 'Secure checkout is live. Shipping details are protected in Stripe.'
-      : 'Official inventory is open for browsing. Protected checkout is being connected.');
+      : statusResponse.ok && statusPayload?.success === true ? 'Official inventory is open for browsing. Protected checkout is being connected.' : 'Inventory is available to browse. Checkout status could not be verified; checkout is disabled. Refresh to retry.');
     renderFilters();
     renderSetOptions();
     renderInventory();
