@@ -31,6 +31,7 @@ const minimumText = document.getElementById('storeMinimumText');
 const minimumPanel = document.getElementById('storeMinimum');
 const minimumProgress = document.getElementById('storeMinimumProgress');
 const cartMessage = document.getElementById('storeCartMessage');
+const cartStorageMessage = document.getElementById('storeCartStorageMessage');
 const checkoutButton = document.getElementById('storeCheckoutButton');
 const launchForm = document.getElementById('storeLaunchForm');
 const launchSubmit = document.getElementById('storeLaunchSubmit');
@@ -96,7 +97,16 @@ function readCart() {
 }
 
 function saveCart() {
-  try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (_error) { /* Keep this session usable when storage is blocked. */ }
+  try {
+    const serialized = JSON.stringify(cart);
+    localStorage.setItem(CART_KEY, serialized);
+    if (localStorage.getItem(CART_KEY) !== serialized) throw new Error('Cart storage was not confirmed.');
+    cartStorageMessage.hidden = true;
+    cartStorageMessage.textContent = '';
+  } catch {
+    cartStorageMessage.hidden = false;
+    cartStorageMessage.textContent = 'Your latest cart changes could not be saved on this device. Keep this tab open; refreshing or closing it may lose changes or restore older items. Checkout recovery must still be saved before payment.';
+  }
   renderCart();
 }
 
