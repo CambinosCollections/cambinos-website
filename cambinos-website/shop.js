@@ -459,7 +459,12 @@ async function verifyCart() {
       ? checkoutLive ? 'Inventory and pricing verified. Ready for secure checkout.' : 'Inventory and pricing verified. Secure payment connection is the remaining step.'
       : payload.data?.minimumMessage || 'Add more merchandise to reach the $10 minimum.';
     if (receiptBlocked) cartMessage.textContent = receiptMessage;
-    if (priceReviewRequired && !receiptBlocked) cartMessage.textContent = 'Prices changed. Review the updated item prices and subtotal, then accept them before continuing.';
+    if (priceReviewRequired && !receiptBlocked) {
+      const priceMessage = 'Prices changed. Review the updated item prices and subtotal, then accept them before continuing.';
+      cartMessage.textContent = payload.data?.issues?.length
+        ? cartMessage.textContent + ' Resolve the availability issues first. ' + priceMessage
+        : priceMessage;
+    }
     if (checkoutFailure) cartMessage.textContent = checkoutFailure + ' ' + cartMessage.textContent;
   } catch (error) {
     if (request !== quoteRequest || checkoutBusy || checkedCart !== JSON.stringify(cart)) return;
