@@ -33,6 +33,7 @@ const minimumProgress = document.getElementById('storeMinimumProgress');
 const cartMessage = document.getElementById('storeCartMessage');
 const cartStorageMessage = document.getElementById('storeCartStorageMessage');
 const checkoutButton = document.getElementById('storeCheckoutButton');
+const cartRefresh = document.getElementById('storeCartRefresh');
 const launchForm = document.getElementById('storeLaunchForm');
 const launchSubmit = document.getElementById('storeLaunchSubmit');
 const launchMessage = document.getElementById('storeLaunchMessage');
@@ -396,6 +397,13 @@ function cartLine(listing, quantity) {
   return row;
 }
 
+async function refreshCartAvailability() {
+  if (STORE_PAUSED || checkoutBusy || readCheckoutIntent() || !cart.length || cartRefresh.disabled) return;
+  cartRefresh.disabled = true;
+  try { await verifyCart(); }
+  finally { cartRefresh.disabled = false; }
+}
+
 async function verifyCart() {
   if (!cart.length || checkoutBusy || pendingCheckoutIntent) return;
   const request = ++quoteRequest;
@@ -405,6 +413,7 @@ async function verifyCart() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items: cart }),
+      signal: AbortSignal.timeout(15000),
     });
     const payload = await response.json();
     if (request !== quoteRequest || checkoutBusy || checkedCart !== JSON.stringify(cart) || readCheckoutIntent()) return;
@@ -882,6 +891,7 @@ launchForm.addEventListener('submit', joinAppLaunchList);
 cartButton.addEventListener('click', () => { renderCart(); cartDialog.showModal(); });
 cartClose.addEventListener('click', () => cartDialog.close());
 checkoutButton.addEventListener('click', startCheckout);
+cartRefresh.addEventListener('click', refreshCartAvailability);
 if (STORE_PAUSED) {
   checkoutLive = false;
   cart = [];
