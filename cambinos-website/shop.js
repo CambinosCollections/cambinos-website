@@ -118,7 +118,10 @@ function element(tag, className, text) {
 }
 
 function listingSaleReady(listing) {
-  return listing?.currency === 'USD' && listing.price !== null && listing.price !== undefined && typeof listing.price !== 'boolean' && String(listing.price).trim() !== '' && Number(listing.price) > 0 && Number.isSafeInteger(Math.round(Number(listing.price) * 100)) && Number.isSafeInteger(listing.quantity) && listing.quantity > 0;
+  const raw = listing?.price;
+  if ((typeof raw !== 'number' && typeof raw !== 'string') || !/^\d+(?:\.\d{1,2})?$/.test(String(raw).trim())) return false;
+  const cents = Math.round(Number(raw) * 100);
+  return listing.currency === 'USD' && Number.isSafeInteger(cents) && cents > 0 && Number.isSafeInteger(listing.quantity) && listing.quantity > 0;
 }
 function compareListingPrices(left, right, descending) {
   const a = listingSaleReady(left), b = listingSaleReady(right);
