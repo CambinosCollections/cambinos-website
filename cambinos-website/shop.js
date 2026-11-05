@@ -575,7 +575,9 @@ function finishRecoveredCheckout() {
     const completedKey = 'cambinos.store.completed-receipt.v1:' + current.orderId;
     localStorage.setItem(completedKey, 'paid');
     if (localStorage.getItem(completedKey) !== 'paid') throw new Error('Receipt completion could not be saved. Keep this checkout for recovery.');
-    localStorage.setItem(CART_KEY, '[]'); cart = [];
+    localStorage.setItem(CART_KEY, '[]');
+    if (localStorage.getItem(CART_KEY) !== '[]') throw new Error('Paid cart could not be cleared. Keep this checkout for recovery.');
+    cart = [];
   }
   localStorage.removeItem(CHECKOUT_INTENT_KEY);
   if (localStorage.getItem(CHECKOUT_INTENT_KEY)) throw new Error('Checkout recovery could not be cleared. Refresh before continuing.');
