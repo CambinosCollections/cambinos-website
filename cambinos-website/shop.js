@@ -398,12 +398,13 @@ async function verifyCart() {
     if (!response.ok || !payload.success) throw new Error(payload.error || 'Cart could not be verified.');
     if (Array.isArray(payload.data?.items)) {
       const verifiedIds = new Set(payload.data.items.map((item) => item.listing.id));
-      const nextCart = cart.filter((item) => verifiedIds.has(item.listingId));
-      if (nextCart.length !== cart.length) {
-        cart = nextCart;
-        localStorage.setItem(CART_KEY, JSON.stringify(cart));
-        renderCart();
-        return;
+      const unavailable = cart.filter((item) => !verifiedIds.has(item.listingId));
+      if (unavailable.length) {
+        for (const entry of unavailable) cartListings.set(entry.listingId, null);
+        acceptedQuoteVersion = null;
+        acceptedSubtotalCents = null;
+        renderCart(false);
+        throw new Error(unavailable.length + ' saved cart item(s) are unavailable. Your selections were kept. Remove unavailable items or refresh availability before checkout.');
       }
     }
     if (typeof payload.data?.quoteVersion !== 'string' || !/^[a-f0-9]{64}$/.test(payload.data.quoteVersion)) throw new Error('Current price confirmation is unavailable.');
@@ -465,7 +466,7 @@ function renderCart(verify = true) {
   if (verify) { acceptedQuoteVersion = null; ++quoteRequest; }
   checkoutButton.disabled = true;
   const valid = cart.map((entry) => {
-    const original = cartListings.get(entry.listingId) || inventory.find(item => item.id === entry.listingId);
+    const original = cartListings.has(entry.listingId) ? cartListings.get(entry.listingId) : inventory.find(item => item.id === entry.listingId);
     return { entry, listing: original && entry.quoteVersion && entry.display
       ? { ...original, title: entry.display.title, price: entry.display.price, currency: entry.display.currency } : original };
   }).filter(item => item.listing);
