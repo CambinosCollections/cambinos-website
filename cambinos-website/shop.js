@@ -407,6 +407,10 @@ async function refreshCartAvailability() {
 async function verifyCart() {
   if (!cart.length || checkoutBusy || pendingCheckoutIntent) return;
   const request = ++quoteRequest;
+  acceptedQuoteVersion = null;
+  acceptedSubtotalCents = null;
+  checkoutButton.disabled = true;
+  checkoutButton.textContent = 'Checking availability…';
   const checkedCart = JSON.stringify(cart);
   try {
     const response = await fetch(`${API_ORIGIN}/api/storefront/cart/quote`, {
@@ -469,6 +473,7 @@ async function verifyCart() {
   } catch (error) {
     if (request !== quoteRequest || checkoutBusy || checkedCart !== JSON.stringify(cart)) return;
     checkoutButton.disabled = true;
+    checkoutButton.textContent = 'Availability not verified';
     cartMessage.textContent = (error instanceof Error ? error.message : 'Cart could not be verified.') + ' Refresh availability and select your cards again before checkout.';
   }
 }
