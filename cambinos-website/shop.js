@@ -681,19 +681,31 @@ async function verifyCheckoutReturn() {
       try {
         const snapshot = JSON.parse(sessionStorage.getItem(CHECKOUT_SNAPSHOT_KEY) || 'null');
         if (snapshot?.orderId === payload.data.orderId && Array.isArray(snapshot.items)) {
-          receiptBlocked = false;
           const alreadyCompleted = localStorage.getItem('cambinos.store.completed-receipt.v1:' + payload.data.orderId) === 'paid';
           const selectionKey = item => JSON.stringify([item.listingId, item.quoteVersion || null, item.cardIndex ?? null, item.wholeSet ?? null, item.cards ?? null]);
           const purchased = new Map(snapshot.items.map(item => [selectionKey(item), item.quantity]));
-          if (!alreadyCompleted) {
-            cart = readCart().map(item => ({ ...item, quantity: Math.max(0, item.quantity - (purchased.get(selectionKey(item)) || 0)) })).filter(item => item.quantity > 0);
-            localStorage.setItem(CART_KEY, JSON.stringify(cart));
-          }
+          const recoveredCart = alreadyCompleted ? readCart() : readCart().map(item => ({ ...item, quantity: Math.max(0, item.quantity - (purchased.get(selectionKey(item)) || 0)) })).filter(item => item.quantity > 0);
+          // Retire the legacy subtraction capability before changing the cart. If
+          // storage fails later, retain the receipt block for support reconciliation.
           sessionStorage.removeItem(CHECKOUT_SNAPSHOT_KEY);
+          if (sessionStorage.getItem(CHECKOUT_SNAPSHOT_KEY)) throw new Error('Receipt snapshot could not be retired.');
+          if (!alreadyCompleted) {
+            const serialized = JSON.stringify(recoveredCart);
+            localStorage.setItem(CART_KEY, serialized);
+            if (localStorage.getItem(CART_KEY) !== serialized) throw new Error('Recovered cart could not be saved.');
+          }
+          cart = recoveredCart;
+          receiptBlocked = false;
         }
-        if (!receiptBlocked) sessionStorage.removeItem(RECEIPT_SESSION_KEY);
+        if (!receiptBlocked) {
+          sessionStorage.removeItem(RECEIPT_SESSION_KEY);
+          if (sessionStorage.getItem(RECEIPT_SESSION_KEY) === sessionId) throw new Error('Receipt recovery could not be retired.');
+        }
         else receiptMessage = 'Payment confirmed, but this saved cart could not be matched. Contact support before paying for these items again.';
-      } catch { /* Never turn a confirmed payment into a failure because storage is unavailable. */ }
+      } catch {
+        receiptBlocked = true;
+        receiptMessage = 'Payment confirmed, but cart recovery could not be saved. Contact support before paying for these items again. Keep your payment confirmation.';
+      }
     } else if (payload.data?.status === 'expired') {
       receiptBlocked = false;
       receiptMessage = 'This checkout expired without payment. Your saved cart can be reviewed again.';
