@@ -1,8 +1,7 @@
 const API_ORIGIN = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
   ? 'http://localhost:4000'
   : 'https://api.cambinoscollections.com';
-const APP_ORIGIN = 'https://app.cambinoscollections.com';
-const STORE_PAUSED = document.body.dataset.storePaused === 'true';
+const receiptStatus = document.getElementById('storeReceiptStatus');
 
 const grid = document.getElementById('storeGrid');
 const empty = document.getElementById('storeEmpty');
@@ -17,18 +16,6 @@ const sortSelect = document.getElementById('storeSort');
 const clearFilters = document.getElementById('storeClearFilters');
 const resultsSummary = document.getElementById('storeResultsSummary');
 const retry = document.getElementById('storeRetry');
-const cartDialog = document.getElementById('storeCart');
-const cartButton = document.getElementById('storeCartButton');
-const cartClose = document.getElementById('storeCartClose');
-const cartCount = document.getElementById('storeCartCount');
-const cartItems = document.getElementById('storeCartItems');
-const cartEmpty = document.getElementById('storeCartEmpty');
-const cartSummary = document.getElementById('storeCartSummary');
-const cartSubtotal = document.getElementById('storeCartSubtotal');
-const minimumText = document.getElementById('storeMinimumText');
-const minimumProgress = document.getElementById('storeMinimumProgress');
-const cartMessage = document.getElementById('storeCartMessage');
-const checkoutButton = document.getElementById('storeCheckoutButton');
 const launchForm = document.getElementById('storeLaunchForm');
 const launchSubmit = document.getElementById('storeLaunchSubmit');
 const launchMessage = document.getElementById('storeLaunchMessage');
@@ -36,8 +23,6 @@ const launchSuccess = document.getElementById('storeLaunchSuccess');
 const CART_KEY = 'cambinos-official-store-cart-v1';
 const CHECKOUT_SNAPSHOT_KEY = 'cambinos-checkout-snapshot-v1';
 const RECEIPT_SESSION_KEY = 'cambinos-checkout-return-v1';
-const MINIMUM_CENTS = 1000;
-const ADD_ON_CENTS = 300;
 const CATALOGS = [
   { key: 'all', label: 'All inventory' },
   { key: 'pokemon', label: 'Pokémon', match: /pok[eé]mon|pokemon tcg/ },
@@ -56,9 +41,6 @@ const CATALOGS = [
 const CATALOG_MATCH_ORDER = ['pokemon', 'magic', 'yu_gi_oh', 'lorcana', 'one_piece', 'digimon', 'gundam', 'riftbound', 'dragon_ball', 'invincible', 'sports'];
 let inventory = [];
 let activeCatalog = 'all';
-let checkoutLive = false;
-let cart = readCart();
-const checkoutReturn = new URLSearchParams(location.search).get('checkout');
 let receiptMessage = '';
 // A return URL is not proof of payment. Preserve the cart until an order is
 // confirmed by the server; Stripe webhooks remain the payment authority.
@@ -75,13 +57,22 @@ function readCart() {
   }
 }
 
-function saveCart() {
-  try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (_error) { /* Keep this session usable when storage is blocked. */ }
-  renderCart();
+function money(value, currency = 'USD') {
+  if (value === null) return 'Price not posted';
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(value));
 }
 
-function money(value, currency = 'USD') {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(value) || 0);
+// Older catalog rows don't distinguish a lot total from a per-copy amount.
+function listingNeedsPriceReview(listing) {
+  return listing.quantity !== 1 || listing.listingKind === 'bulk_same_item';
+}
+
+function listingDisplayPrice(listing) {
+  return listingNeedsPriceReview(listing) ? 'Price pending review' : money(listing.price, listing.currency);
+}
+
+function listingSortPrice(listing) {
+  return listingNeedsPriceReview(listing) ? null : listing.price;
 }
 
 function label(value) {
@@ -93,10 +84,6 @@ function element(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function priceCents(listing) {
-  return Math.round((Number(listing?.price) || 0) * 100);
 }
 
 function listingSearchText(listing) {
@@ -137,25 +124,6 @@ function listingProductType(listing) {
   return 'single';
 }
 
-function cartEntry(listingId) {
-  return cart.find((item) => item.listingId === listingId);
-}
-
-function setCartQuantity(listingId, quantity) {
-  const listing = inventory.find((item) => item.id === listingId);
-  const maximum = Math.max(1, Number(listing?.quantity) || 1);
-  const next = Math.max(0, Math.min(maximum, Math.floor(quantity)));
-  cart = cart.filter((item) => item.listingId !== listingId);
-  if (next > 0) cart.push({ listingId, quantity: next });
-  saveCart();
-}
-
-function addToCart(listing) {
-  const current = cartEntry(listing.id)?.quantity || 0;
-  setCartQuantity(listing.id, current + 1);
-  cartDialog.showModal();
-}
-
 function productCard(listing) {
   const card = element('article', 'store-card');
   const visual = element('div', 'store-card-visual');
@@ -171,7 +139,6 @@ function productCard(listing) {
   }
   const badge = element('span', 'store-card-badge', listing.product?.isSealed ? 'Sealed' : label(listing.listingKind));
   visual.append(badge);
-  if (priceCents(listing) < ADD_ON_CENTS) visual.append(element('span', 'store-card-addon', 'Add-on card'));
 
   const body = element('div', 'store-card-body');
   body.append(element('p', 'store-card-category', `${catalogLabel(listingCatalogKey(listing))} · ${listing.product?.category || 'Collectible'}`));
@@ -188,127 +155,18 @@ function productCard(listing) {
 
   const footer = element('div', 'store-card-footer');
   const price = element('div', 'store-card-price');
-  price.append(element('strong', '', money(listing.price, listing.currency)));
-  const included = listing.includedTotalItems;
-  price.append(element('span', '', included ? `${included} items included · ${listing.quantity} in stock` : `${listing.quantity} in stock`));
-  const actions = element('div', 'store-card-actions');
-  const detailsLink = element('a', 'store-details-link', 'Details');
-  detailsLink.href = `${APP_ORIGIN}/marketplace-dossier?listingId=${encodeURIComponent(listing.id)}`;
-  detailsLink.setAttribute('aria-label', `View details for ${listing.title}`);
-  const buy = element('button', 'button store-buy-button', cartEntry(listing.id) ? 'Add another' : 'Add to cart');
-  buy.type = 'button';
-  buy.addEventListener('click', () => addToCart(listing));
-  actions.append(detailsLink, buy);
-  footer.append(price, actions);
+  price.append(element('strong', '', listingDisplayPrice(listing)));
+  if (listing.includedCards?.length || listing.includedTotalItems || /set|collection/i.test(listing.listingKind || '')) {
+    price.append(element('span', '', 'Set availability not confirmed'));
+  }
+  const detailsButton = element('button', 'button button-secondary', 'Details');
+  detailsButton.type = 'button';
+  detailsButton.setAttribute('aria-label', `View details for ${listing.title}`);
+  detailsButton.addEventListener('click', () => showProductDetails(listing, detailsButton));
+  footer.append(price, detailsButton);
   body.append(footer);
   card.append(visual, body);
   return card;
-}
-
-function cartLine(listing, quantity) {
-  const row = element('article', 'store-cart-line');
-  const imageWrap = element('div', 'store-cart-line-image');
-  const imageUrl = listing.product?.thumbnailUrl || listing.product?.imageUrl;
-  if (imageUrl) {
-    const image = document.createElement('img');
-    image.src = imageUrl;
-    image.alt = '';
-    imageWrap.append(image);
-  } else {
-    imageWrap.append(element('span', '', '𝕮𝕮'));
-  }
-  const info = element('div', 'store-cart-line-info');
-  info.append(element('h3', '', listing.title));
-  const meta = element('p', '', money(listing.price, listing.currency));
-  if (priceCents(listing) < ADD_ON_CENTS) meta.append(' · Add-on card');
-  info.append(meta);
-  const controls = element('div', 'store-cart-quantity');
-  const minus = element('button', '', '−');
-  minus.type = 'button';
-  minus.setAttribute('aria-label', `Remove one ${listing.title}`);
-  minus.addEventListener('click', () => setCartQuantity(listing.id, quantity - 1));
-  const value = element('span', '', String(quantity));
-  value.setAttribute('aria-label', `${quantity} in cart`);
-  const plus = element('button', '', '+');
-  plus.type = 'button';
-  plus.disabled = quantity >= listing.quantity;
-  plus.setAttribute('aria-label', `Add one ${listing.title}`);
-  plus.addEventListener('click', () => setCartQuantity(listing.id, quantity + 1));
-  controls.append(minus, value, plus);
-  const lineTotal = element('strong', 'store-cart-line-total', money(Number(listing.price) * quantity, listing.currency));
-  row.append(imageWrap, info, controls, lineTotal);
-  return row;
-}
-
-async function verifyCart() {
-  if (!cart.length) return;
-  try {
-    const response = await fetch(`${API_ORIGIN}/api/storefront/cart/quote`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: cart }),
-    });
-    const payload = await response.json();
-    if (!response.ok || !payload.success) throw new Error(payload.error || 'Cart could not be verified.');
-    if (Array.isArray(payload.data?.items)) {
-      const verifiedIds = new Set(payload.data.items.map((item) => item.listing.id));
-      const nextCart = cart.filter((item) => verifiedIds.has(item.listingId));
-      if (nextCart.length !== cart.length) {
-        cart = nextCart;
-        localStorage.setItem(CART_KEY, JSON.stringify(cart));
-        renderCart();
-        return;
-      }
-    }
-    cartMessage.textContent = payload.data?.checkoutEligible
-      ? checkoutLive ? 'Inventory and pricing verified. Ready for secure checkout.' : 'Inventory and pricing verified. Secure payment connection is the remaining step.'
-      : payload.data?.minimumMessage || 'Add more merchandise to reach the $10 minimum.';
-  } catch (_error) {
-    cartMessage.textContent = 'Showing your saved cart. Live inventory will be verified before payment.';
-  }
-}
-
-function renderCart() {
-  const valid = cart.map((entry) => ({ entry, listing: inventory.find((item) => item.id === entry.listingId) })).filter((item) => item.listing);
-  const totalItems = valid.reduce((sum, item) => sum + item.entry.quantity, 0);
-  const subtotalCents = valid.reduce((sum, item) => sum + priceCents(item.listing) * item.entry.quantity, 0);
-  cartCount.textContent = String(totalItems);
-  cartCount.setAttribute('aria-label', `${totalItems} ${totalItems === 1 ? 'item' : 'items'}`);
-  cartItems.replaceChildren(...valid.map(({ entry, listing }) => cartLine(listing, entry.quantity)));
-  cartEmpty.hidden = valid.length > 0;
-  cartSummary.hidden = valid.length === 0;
-  if (!valid.length) return;
-  cartSubtotal.textContent = money(subtotalCents / 100);
-  const remaining = Math.max(0, MINIMUM_CENTS - subtotalCents);
-  minimumProgress.style.width = `${Math.min(100, (subtotalCents / MINIMUM_CENTS) * 100)}%`;
-  minimumText.textContent = remaining > 0 ? `Add ${money(remaining / 100)} to reach checkout` : 'Order minimum reached';
-  checkoutButton.disabled = subtotalCents < MINIMUM_CENTS || !checkoutLive;
-  checkoutButton.textContent = subtotalCents < MINIMUM_CENTS ? `Add ${money(remaining / 100)} more` : checkoutLive ? 'Continue to secure checkout' : 'Checkout is being activated';
-  cartMessage.textContent = subtotalCents < MINIMUM_CENTS ? 'Low-cost singles can be combined with any other store inventory.' : 'Checking current inventory and pricing…';
-  void verifyCart();
-}
-
-async function startCheckout() {
-  if (!cart.length || checkoutButton.disabled) return;
-  checkoutButton.disabled = true;
-  checkoutButton.textContent = 'Opening secure checkout…';
-  cartMessage.textContent = 'Verifying inventory and creating your protected Stripe checkout…';
-  try {
-    const response = await fetch(`${API_ORIGIN}/api/storefront/cart/checkout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: cart }),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload.success || !payload.data?.checkoutUrl) throw new Error(payload.error || 'Secure checkout could not be started.');
-    const destination = new URL(payload.data.checkoutUrl);
-    if (destination.protocol !== 'https:' || destination.hostname !== 'checkout.stripe.com') throw new Error('Checkout returned an unexpected destination. Please contact support.');
-    try { sessionStorage.setItem(CHECKOUT_SNAPSHOT_KEY, JSON.stringify({ orderId: payload.data.orderId, items: cart })); } catch { /* Payment verification still works without storage. */ }
-    location.assign(destination.href);
-  } catch (error) {
-    renderCart();
-    cartMessage.textContent = error instanceof Error ? error.message : 'Secure checkout could not be started.';
-  }
 }
 
 async function verifyCheckoutReturn() {
@@ -319,11 +177,12 @@ async function verifyCheckoutReturn() {
     else sessionId = sessionStorage.getItem(RECEIPT_SESSION_KEY);
   } catch { /* Private browsing can restrict session storage. */ }
   if (!sessionId || !/^cs_[a-zA-Z0-9_]{4,240}$/.test(sessionId)) return;
+  receiptStatus.hidden = false;
   // Remove the receipt capability from the address bar and copied links.
   params.delete('session_id');
   history.replaceState(null, '', location.pathname + (params.size ? '?' + params.toString() : '') + location.hash);
   receiptMessage = 'Checking your payment securely. Please do not place this order again yet.';
-  status.lastElementChild.textContent = receiptMessage;
+  receiptStatus.textContent = receiptMessage;
   try {
     const response = await fetch(`${API_ORIGIN}/api/storefront/checkout/receipt`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -337,7 +196,7 @@ async function verifyCheckoutReturn() {
         const snapshot = JSON.parse(sessionStorage.getItem(CHECKOUT_SNAPSHOT_KEY) || 'null');
         if (snapshot?.orderId === payload.data.orderId && Array.isArray(snapshot.items)) {
           const purchased = new Map(snapshot.items.map(item => [item.listingId, item.quantity]));
-          cart = readCart().map(item => ({ ...item, quantity: Math.max(0, item.quantity - (purchased.get(item.listingId) || 0)) })).filter(item => item.quantity > 0);
+          const cart = readCart().map(item => ({ ...item, quantity: Math.max(0, item.quantity - (purchased.get(item.listingId) || 0)) })).filter(item => item.quantity > 0);
           localStorage.setItem(CART_KEY, JSON.stringify(cart));
           sessionStorage.removeItem(CHECKOUT_SNAPSHOT_KEY);
         }
@@ -352,7 +211,7 @@ async function verifyCheckoutReturn() {
   } catch {
     receiptMessage = 'We could not verify payment yet. Check your Stripe confirmation or contact support before paying again.';
   }
-  status.lastElementChild.textContent = receiptMessage;
+  receiptStatus.textContent = receiptMessage;
 }
 
 function renderFilters() {
@@ -387,7 +246,7 @@ function renderSetOptions() {
   setFilter.replaceChildren(...options);
   setFilter.value = sets.includes(current) ? current : 'All';
   const selectedCatalog = catalogLabel(activeCatalog);
-  catalogSummary.textContent = activeCatalog === 'all' ? 'All available products' : `${selectedCatalog} inventory`;
+  catalogSummary.textContent = activeCatalog === 'all' ? 'Loaded listings' : `Loaded ${selectedCatalog} listings`;
 }
 
 function renderInventory() {
@@ -399,16 +258,22 @@ function renderInventory() {
     if (selectedType !== 'All' && listingProductType(listing) !== selectedType) return false;
     return !query || listingSearchText(listing).includes(query);
   }).sort((left, right) => {
-    if (sortSelect.value === 'price-low') return Number(left.price) - Number(right.price);
-    if (sortSelect.value === 'price-high') return Number(right.price) - Number(left.price);
+    if (sortSelect.value.startsWith('price-')) {
+      const leftPrice = listingSortPrice(left);
+      const rightPrice = listingSortPrice(right);
+      if ((leftPrice === null) !== (rightPrice === null)) return leftPrice === null ? 1 : -1;
+      if (leftPrice !== null && rightPrice !== null) {
+        return sortSelect.value === 'price-low' ? Number(leftPrice) - Number(rightPrice) : Number(rightPrice) - Number(leftPrice);
+      }
+    }
     if (sortSelect.value === 'name') return left.title.localeCompare(right.title, undefined, { numeric: true, sensitivity: 'base' });
     return String(right.publishedAt || '').localeCompare(String(left.publishedAt || ''));
   });
   grid.replaceChildren(...visible.map(productCard));
-  empty.hidden = inventory.length > 0;
+  empty.hidden = loading || !hasLoaded || inventory.length > 0;
   resultsSummary.textContent = `${visible.length} ${visible.length === 1 ? 'listing' : 'listings'} shown${activeCatalog === 'all' ? '' : ` in ${catalogLabel(activeCatalog)}`}`;
   if (!visible.length && inventory.length) {
-    grid.append(element('p', 'store-no-results', `No ${activeCatalog === 'all' ? 'official inventory' : catalogLabel(activeCatalog) + ' inventory'} matches these filters yet. Try another catalog, set, or search.`));
+    grid.append(element('p', 'store-no-results', `No loaded listings match. Load more listings or change your filters.`));
   }
 }
 
@@ -458,54 +323,100 @@ async function joinAppLaunchList(event) {
   }
 }
 
-async function loadStore() {
-  grid.replaceChildren();
-  empty.hidden = true;
+const loadMore = document.getElementById('storeLoadMore');
+const errorText = document.getElementById('storeErrorText');
+const detailDialog = document.getElementById('storeProductDetails');
+let detailTrigger = null;
+let nextCursor = null;
+let attemptedCursor = null;
+let asOf = null;
+let loading = false;
+let hasLoaded = false;
+let mustRestart = false;
+
+function showProductDetails(item, trigger) {
+  detailTrigger = trigger;
+  document.getElementById('storeProductTitle').textContent = item.title;
+  const body = document.getElementById('storeProductInfo');
+  const product = item.product || {};
+  const identity = [product.setName, product.itemNumber ? `#${product.itemNumber}` : '', product.edition].filter(Boolean).join(' · ');
+  body.replaceChildren(element('p','store-card-category',catalogLabel(listingCatalogKey(item))));
+  if (identity) body.append(element('p','store-card-details',identity));
+  if (item.description) body.append(element('p','store-card-description',item.description));
+  body.append(element('p','store-card-price',listingDisplayPrice(item)));
+  if (item.includedCards?.length) {
+    body.append(element('h3','','Original listing contents'));
+    const lines = element('ul','store-details-list');
+    for (const row of item.includedCards) lines.append(element('li','',`${row.quantity} × ${row.name}${row.itemNumber ? ` #${row.itemNumber}` : ''}${row.edition ? ` · ${row.edition}` : ''}`));
+    body.append(lines);
+  }
+  if (item.includedCards?.length || item.includedTotalItems || /set|collection/i.test(item.listingKind || '')) {
+    body.append(element('p','store-card-details','This shows the original contents, not current whole-set availability.'));
+  }
+  body.append(element('p','store-card-details','Browse only. Checkout is closed.'));
+  detailDialog.showModal();
+}
+
+function validListing(item) {
+  return item && typeof item.id === 'string' && item.id.length > 0 && typeof item.title === 'string'
+    && (item.price === null || ((typeof item.price === 'number' || (typeof item.price === 'string' && item.price.trim()))
+      && Number.isFinite(Number(item.price)) && Number(item.price) > 0)) && /^[A-Z]{3}$/.test(item.currency);
+}
+
+async function fetchPage(cursor) {
+  if (loading) return;
+  attemptedCursor = cursor;
+  mustRestart = false;
+  loading = true;
   errorPanel.hidden = true;
-  status.className = 'store-status';
-  status.lastElementChild.textContent = 'Connecting to official Cambinos inventory…';
+  retry.disabled = true;
+  loadMore.disabled = true;
+  status.lastElementChild.textContent = 'Loading listings. Checkout is closed.';
   try {
-    const [listingResponse, statusResponse] = await Promise.all([
-      fetch(`${API_ORIGIN}/api/storefront/listings?limit=500`),
-      fetch(`${API_ORIGIN}/api/storefront/status`),
-    ]);
-    const listingPayload = await listingResponse.json();
-    const statusPayload = await statusResponse.json();
-    if (!listingResponse.ok || !listingPayload.success) throw new Error('Inventory unavailable');
-    inventory = Array.isArray(listingPayload.data) ? listingPayload.data : [];
-    const live = statusResponse.ok && statusPayload.data?.checkout === 'live';
-    const fulfillmentLive = statusResponse.ok && statusPayload.data?.fulfillment === 'live';
-    checkoutLive = live;
-    status.className = `store-status ${live ? 'is-live' : 'is-preparing'}`;
-    status.lastElementChild.textContent = receiptMessage || (live
-      ? checkoutReturn === 'success' ? 'You’ve returned from checkout. Check your payment confirmation before ordering again. Contact support if you are unsure.' : checkoutReturn === 'cancelled' ? 'Checkout was cancelled. Your saved cart is still here.' : fulfillmentLive ? 'Protected checkout and fulfillment are live.' : 'Secure checkout is live. Shipping details are protected in Stripe.'
-      : 'Official inventory is open for browsing. Protected checkout is being connected.');
+    const url = new URL('/api/storefront/listings/page', API_ORIGIN);
+    url.searchParams.set('limit', '24');
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const response = await fetch(url, {cache:'no-store',signal:AbortSignal.timeout(12000)});
+    if (response.status === 400 && cursor) { mustRestart = true; throw new Error('cursor'); }
+    if (!response.ok) throw new Error('unavailable');
+    const payload = await response.json();
+    const page = payload.data;
+    if (!payload.success || !page || !Array.isArray(page.listings) || !page.listings.every(validListing)
+      || typeof page.asOf !== 'string' || !Number.isFinite(Date.parse(page.asOf))
+      || (cursor && page.asOf !== asOf) || (page.nextCursor !== null && (typeof page.nextCursor !== 'string' || !page.nextCursor || page.nextCursor.length > 1500 || page.nextCursor === cursor))) throw new Error('unavailable');
+    inventory = Array.from(new Map([...(cursor ? inventory : []), ...page.listings].map(item => [item.id,item])).values());
+    nextCursor = page.nextCursor;
+    asOf = page.asOf;
+    hasLoaded = true;
     renderFilters();
     renderSetOptions();
     renderInventory();
-    renderCart();
-  } catch (_error) {
-    status.lastElementChild.textContent = 'Official inventory connection needs attention.';
+    status.lastElementChild.textContent = 'Browse inventory. Checkout is closed.';
+  } catch {
+    errorText.textContent = mustRestart
+      ? 'This inventory page expired. Restart browsing to refresh the listings.'
+      : hasLoaded ? 'Could not load more listings. Already loaded listings are still visible.' : 'Inventory is temporarily unavailable. Try again.';
+    retry.textContent = mustRestart ? 'Restart browsing' : 'Try again';
     errorPanel.hidden = false;
+    status.lastElementChild.textContent = 'Could not load inventory. Checkout is closed.';
+  } finally {
+    loading = false;
+    retry.disabled = false;
+    loadMore.disabled = false;
+    loadMore.hidden = !nextCursor || !errorPanel.hidden;
+    empty.hidden = !hasLoaded || inventory.length > 0;
   }
 }
-
+document.getElementById('storeProductClose').addEventListener('click', () => detailDialog.close());
+detailDialog.addEventListener('close', () => { if (detailTrigger?.isConnected) detailTrigger.focus(); detailTrigger = null; });
+for (const selector of ['.store-toolbar','.store-catalog-nav','#storeStatus','#storeResultsSummary','#storeGrid']) document.querySelector(selector).hidden = false;
+search.addEventListener('input', renderInventory);
+setFilter.addEventListener('change', renderInventory);
+typeFilter.addEventListener('change', renderInventory);
+sortSelect.addEventListener('change', renderInventory);
+clearFilters.addEventListener('click', resetStoreFilters);
+retry.addEventListener('click', () => void fetchPage(mustRestart ? null : attemptedCursor));
+loadMore.addEventListener('click', () => { if (nextCursor) void fetchPage(nextCursor); });
 launchForm.addEventListener('submit', joinAppLaunchList);
-if (STORE_PAUSED) {
-  checkoutLive = false;
-  cart = [];
-  cartButton.disabled = true;
-  void verifyCheckoutReturn();
-} else {
-  search.addEventListener('input', renderInventory);
-  setFilter.addEventListener('change', renderInventory);
-  typeFilter.addEventListener('change', renderInventory);
-  sortSelect.addEventListener('change', renderInventory);
-  clearFilters.addEventListener('click', resetStoreFilters);
-  retry.addEventListener('click', loadStore);
-  cartButton.addEventListener('click', () => cartDialog.showModal());
-  cartClose.addEventListener('click', () => cartDialog.close());
-  checkoutButton.addEventListener('click', startCheckout);
-  cartDialog.addEventListener('click', (event) => { if (event.target === cartDialog) cartDialog.close(); });
-  void verifyCheckoutReturn().then(loadStore);
-}
+void verifyCheckoutReturn();
+void fetchPage(null);

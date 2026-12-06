@@ -1756,3 +1756,12 @@ footer {
   .store-cart-line-image { width: 54px; height: 66px; }
   .store-cart-line-total { grid-column: 2 / -1; }
 }
+
+/* Browse-only Shop product details never link into a purchase flow. */
+#storeProductDetails { width: min(36rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); box-sizing: border-box; }
+#storeProductDetails .store-cart-header { gap: .7rem; }
+#storeProductTitle { overflow-wrap: anywhere; }
+#storeProductInfo p { margin: .85rem 0; overflow-wrap: anywhere; }
+.store-details-list { padding-inline-start: 1.5rem; }
+.store-details-list li { margin: .4rem 0; overflow-wrap: anywhere; }
+#storeLoadMore { display: flex; margin: 1.25rem auto; }
